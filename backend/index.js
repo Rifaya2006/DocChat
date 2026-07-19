@@ -373,6 +373,10 @@ app.delete("/documents/:id", async (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
-app.listen(PORT, () => {
-  console.log(`DocChat backend running on http://localhost:${PORT}`);
-});
+if (process.env.NODE_ENV !== "production") {
+  app.listen(PORT, () => {
+    console.log(`DocChat backend running on http://localhost:${PORT}`);
+  });
+}
+
+export default app;
