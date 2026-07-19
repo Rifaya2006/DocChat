@@ -64,7 +64,7 @@ export default function App() {
   }, []);
 
   const fetchDocuments = () => {
-    fetch("http://localhost:5000/documents")
+    fetch("https://doc-chat-wine-tau.vercel.app/documents")
       .then(r => r.json())
       .then(data => { if (data.success) setDocuments(data.documents); })
       .catch(console.error);
@@ -73,7 +73,7 @@ export default function App() {
   const handleDelete = async (docId) => {
     setOpenMenuId(null);
     try {
-      const res = await fetch(`http://localhost:5000/documents/${docId}`, { method: "DELETE" });
+      const res = await fetch(`https://doc-chat-wine-tau.vercel.app/documents/${docId}`, { method: "DELETE" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       fetchDocuments();
@@ -113,7 +113,7 @@ export default function App() {
     const formData = new FormData();
     formData.append("pdf", file);
     try {
-      const res = await fetch("http://localhost:5000/upload", { method: "POST", body: formData });
+      const res = await fetch("https://doc-chat-wine-tau.vercel.app/upload", { method: "POST", body: formData });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Upload failed");
       setResult(data); setActiveDocId(data.documentId);
@@ -126,7 +126,7 @@ export default function App() {
     if (!result?.text) return;
     setSummarizing(true); setError(null); setSummary(null);
     try {
-      const res = await fetch("http://localhost:5000/summarize", {
+      const res = await fetch("https://doc-chat-wine-tau.vercel.app/summarize", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: result.text }),
       });
@@ -143,7 +143,7 @@ export default function App() {
     setMessages(prev => [...prev, { role: "user", content: q }]);
     setQuestion(""); setChatLoading(true); setError(null);
     try {
-      const res = await fetch("http://localhost:5000/chat", {
+      const res = await fetch("https://doc-chat-wine-tau.vercel.app/chat", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question: q, documentId: result.documentId }),
       });
@@ -158,7 +158,7 @@ export default function App() {
     if (!instructions.trim()) return;
     setWriting(true); setError(null); setWrittenContent(null);
     try {
-      const res = await fetch("http://localhost:5000/write", {
+      const res = await fetch("https://doc-chat-wine-tau.vercel.app/write", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ instructions, documentId: writerDocId || null }),
       });
