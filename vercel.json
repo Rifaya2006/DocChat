@@ -15,7 +15,31 @@
   ],
   "routes": [
     {
-      "src": "/api/(.*)",
+      "src": "/ping",
+      "dest": "backend/index.js"
+    },
+    {
+      "src": "/upload",
+      "dest": "backend/index.js"
+    },
+    {
+      "src": "/summarize",
+      "dest": "backend/index.js"
+    },
+    {
+      "src": "/chat",
+      "dest": "backend/index.js"
+    },
+    {
+      "src": "/write",
+      "dest": "backend/index.js"
+    },
+    {
+      "src": "/documents(.*)",
+      "dest": "backend/index.js"
+    },
+    {
+      "src": "/messages/(.*)",
       "dest": "backend/index.js"
     },
     {
