@@ -64,7 +64,7 @@ export default function App() {
   }, []);
 
   const fetchDocuments = () => {
-    fetch("https://doc-chat-wine-tau.vercel.app/documents")
+    fetch("https://docchat-backend.onrender.com/documents")
       .then(r => r.json())
       .then(data => { if (data.success) setDocuments(data.documents); })
       .catch(console.error);
