@@ -13,7 +13,7 @@ const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 console.log("Loaded API key starts with:", process.env.GEMINI_API_KEY?.slice(0, 8));
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY);
 const app = express();
-const PORT = 5000;
+const PORT = process.env.PORT || 5000;
 
 app.use(cors());
 app.use(express.json({ limit: "50mb" }));
@@ -373,10 +373,7 @@ app.delete("/documents/:id", async (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
-if (process.env.NODE_ENV !== "production") {
-  app.listen(PORT, () => {
-    console.log(`DocChat backend running on http://localhost:${PORT}`);
-  });
-}
-
+app.listen(PORT, () => {
+  console.log(`DocChat backend running on port ${PORT}`);
+});
 export default app;
