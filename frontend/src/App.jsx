@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-const API_URL = "https://docchat-backend-8vi2.onrender.com";
+const API_URL = "https://docchat-backend-us.onrender.com";
 const C = {
   bg: "#E4F4F8",
   bgDeep: "#d0ecf4",
