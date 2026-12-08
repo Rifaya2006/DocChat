@@ -18,8 +18,36 @@ const C = {
   error: "#cc3333",
 };
 
+// ---------------------------------------------------------------------------
+// NEW: every browser gets its own random id, saved in localStorage.
+// It is sent with every request so the backend only returns YOUR documents.
+// ---------------------------------------------------------------------------
+const getUserId = () => {
+  try {
+    let id = localStorage.getItem("docchat_user_id");
+    if (!id) {
+      id = crypto.randomUUID();
+      localStorage.setItem("docchat_user_id", id);
+    }
+    return id;
+  } catch {
+    // If the browser blocks storage, this id works for the current visit only
+    return crypto.randomUUID();
+  }
+};
+const USER_ID = getUserId();
+
+// NEW: use api("/path", options) instead of fetch(`${API_URL}/path`, options)
+const api = (path, options = {}) =>
+  fetch(`${API_URL}${path}`, {
+    ...options,
+    headers: { ...(options.headers || {}), "x-user-id": USER_ID },
+  });
+
 export default function App() {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  // NEW: mobile detection + sidebar starts closed on phones
+  const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
+  const [sidebarOpen, setSidebarOpen] = useState(window.innerWidth > 768);
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(false);
   const [summarizing, setSummarizing] = useState(false);
@@ -43,6 +71,22 @@ export default function App() {
   const fileInputRef = useRef(null);
   const uploadScrollRef = useRef(null);
 
+  // NEW: watch screen size; close drawer when going to mobile, open on desktop
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 768px)");
+    const onChange = (e) => {
+      setIsMobile(e.matches);
+      setSidebarOpen(!e.matches);
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  // NEW: close the drawer after picking something (phones only)
+  const closeOnMobile = () => {
+    if (isMobile) setSidebarOpen(false);
+  };
+
   useEffect(() => { fetchDocuments(); }, []);
   useEffect(() => { if (result) fetchDocuments(); }, [result]);
   useEffect(() => {
@@ -64,7 +108,7 @@ export default function App() {
   }, []);
 
   const fetchDocuments = () => {
-    fetch(`${API_URL}/documents`)
+    api("/documents")
       .then(r => r.json())
       .then(data => { if (data.success) setDocuments(data.documents); })
       .catch(console.error);
@@ -73,7 +117,7 @@ export default function App() {
   const handleDelete = async (docId) => {
     setOpenMenuId(null);
     try {
-      const res = await fetch(`${API_URL}/documents/${docId}`, { method: "DELETE" });
+      const res = await api(`/documents/${docId}`, { method: "DELETE" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       fetchDocuments();
@@ -85,14 +129,16 @@ export default function App() {
   };
 
   const handleOpenInChat = (doc) => {
+    closeOnMobile();
     setOpenMenuId(null);
-    setResult({ documentId: doc.id, filename: doc.filename, text: "", pageCount: "?" });
+    setResult({ documentId: doc.id, filename: doc.filename, pageCount: null });
     setActiveDocId(doc.id);
     setMessages([]); setSummary(null); setError(null);
     setActiveTool("chat");
   };
 
   const handleReupload = () => {
+    closeOnMobile();
     setOpenMenuId(null);
     setActiveTool("upload");
     setResult(null); setSummary(null);
@@ -113,7 +159,7 @@ export default function App() {
     const formData = new FormData();
     formData.append("pdf", file);
     try {
-      const res = await fetch(`${API_URL}/upload`, { method: "POST", body: formData });
+      const res = await api("/upload", { method: "POST", body: formData });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Upload failed");
       setResult(data); setActiveDocId(data.documentId);
@@ -122,13 +168,15 @@ export default function App() {
     finally { setLoading(false); }
   };
 
+  // CHANGED: sends documentId (not text), so it works for ANY selected document
   const handleSummarize = async () => {
-    if (!result?.text) return;
+    if (!result?.documentId) return;
     setSummarizing(true); setError(null); setSummary(null);
     try {
-      const res = await fetch(`${API_URL}/summarize`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: result.text }),
+      const res = await api("/summarize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ documentId: result.documentId }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Summarize failed");
@@ -143,7 +191,7 @@ export default function App() {
     setMessages(prev => [...prev, { role: "user", content: q }]);
     setQuestion(""); setChatLoading(true); setError(null);
     try {
-      const res = await fetch(`${API_URL}/chat`, {
+      const res = await api("/chat", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question: q, documentId: result.documentId }),
       });
@@ -158,7 +206,7 @@ export default function App() {
     if (!instructions.trim()) return;
     setWriting(true); setError(null); setWrittenContent(null);
     try {
-      const res = await fetch(`${API_URL}/write`, {
+      const res = await api("/write", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ instructions, documentId: writerDocId || null }),
       });
@@ -210,34 +258,52 @@ export default function App() {
   });
 
   const SidebarIcon = () => (
-  <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-    {/* Outer rounded rectangle */}
-    <rect x="1.5" y="1.5" width="17" height="17" rx="3.5" stroke={C.textMuted} strokeWidth="1.6"/>
-    {/* Vertical divider — splits left panel from right */}
-    <line x1="7" y1="1.5" x2="7" y2="18.5" stroke={C.textMuted} strokeWidth="1.6"/>
-    {/* Three dots in the left panel */}
-    <circle cx="4" cy="7.5" r="1" fill={C.textMuted}/>
-    <circle cx="4" cy="10" r="1" fill={C.textMuted}/>
-    <circle cx="4" cy="12.5" r="1" fill={C.textMuted}/>
-  </svg>
-);
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+      <rect x="1.5" y="1.5" width="17" height="17" rx="3.5" stroke={C.textMuted} strokeWidth="1.6"/>
+      <line x1="7" y1="1.5" x2="7" y2="18.5" stroke={C.textMuted} strokeWidth="1.6"/>
+      <circle cx="4" cy="7.5" r="1" fill={C.textMuted}/>
+      <circle cx="4" cy="10" r="1" fill={C.textMuted}/>
+      <circle cx="4" cy="12.5" r="1" fill={C.textMuted}/>
+    </svg>
+  );
 
   return (
     <div style={{
-      display: "flex", height: "100vh", width: "100vw",
+      display: "flex", height: "100dvh", width: "100vw",
       backgroundColor: C.bg, color: C.text,
       fontFamily: "'Segoe UI', system-ui, sans-serif",
       overflow: "hidden", margin: 0, padding: 0,
     }}>
 
-      {/* SIDEBAR */}
-      <div style={{
+      {/* NEW: dark overlay behind the drawer on phones. Tap it to close. */}
+      {isMobile && sidebarOpen && (
+        <div
+          onClick={() => setSidebarOpen(false)}
+          style={{
+            position: "fixed", inset: 0, zIndex: 999,
+            backgroundColor: "rgba(12,56,70,0.45)",
+          }}
+        />
+      )}
+
+      {/* SIDEBAR: slide-over drawer on mobile, normal column on desktop */}
+      <div style={isMobile ? {
+        position: "fixed", top: 0, left: 0, bottom: 0,
+        width: "min(80vw, 300px)", zIndex: 1000,
+        transform: sidebarOpen ? "translateX(0)" : "translateX(-100%)",
+        transition: "transform 0.25s ease",
+        backgroundColor: C.sidebar,
+        borderRight: `1.5px solid ${C.sidebarBorder}`,
+        display: "flex", flexDirection: "column",
+        height: "100dvh", overflow: "hidden",
+        boxShadow: sidebarOpen ? "4px 0 24px rgba(12,56,70,0.25)" : "none",
+      } : {
         width: sidebarOpen ? "clamp(200px, 25vw, 260px)" : "0px",
         minWidth: sidebarOpen ? "clamp(200px, 25vw, 260px)" : "0px",
         backgroundColor: C.sidebar,
         borderRight: sidebarOpen ? `1.5px solid ${C.sidebarBorder}` : "none",
         display: "flex", flexDirection: "column",
-        height: "100vh", overflow: "hidden",
+        height: "100dvh", overflow: "hidden",
         transition: "width 0.25s ease, min-width 0.25s ease",
         boxShadow: sidebarOpen ? "2px 0 12px rgba(12,56,70,0.08)" : "none",
         flexShrink: 0,
@@ -251,12 +317,13 @@ export default function App() {
           minHeight: "64px", overflow: "hidden",
         }}>
           <img src="/logo.png" alt="DocChat" style={{
-            width: "90px", height: "90px", objectFit: "contain", flexShrink: 0,
+            width: isMobile ? "64px" : "90px", height: isMobile ? "64px" : "90px",
+            objectFit: "contain", flexShrink: 0,
             filter: "drop-shadow(0 2px 8px rgba(42,115,135,0.35))",
           }} />
           <div style={{ overflow: "hidden" }}>
             <div style={{
-              fontSize: "25px", fontWeight: "900", letterSpacing: "-0.5px",
+              fontSize: isMobile ? "22px" : "25px", fontWeight: "900", letterSpacing: "-0.5px",
               background: `linear-gradient(135deg, ${C.primary}, ${C.deep})`,
               WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent",
               lineHeight: 1.1, whiteSpace: "nowrap",
@@ -273,6 +340,7 @@ export default function App() {
             setResult(null); setActiveDocId(null); setMessages([]);
             setSummary(null); setError(null); setFile(null);
             setActiveTool("upload");
+            closeOnMobile();
           }} style={{
             width: "100%", padding: "9px 12px", borderRadius: "8px",
             border: `1.5px solid ${C.accent}`, background: "transparent",
@@ -290,7 +358,7 @@ export default function App() {
             TOOLS
           </div>
           {tools.map(tool => (
-            <button key={tool.id} onClick={() => setActiveTool(tool.id)} style={{
+            <button key={tool.id} onClick={() => { setActiveTool(tool.id); closeOnMobile(); }} style={{
               width: "100%", display: "flex", alignItems: "center", gap: "10px",
               padding: "9px 12px", borderRadius: "8px", border: "none",
               backgroundColor: activeTool === tool.id ? "#e8f6fa" : "transparent",
@@ -387,7 +455,7 @@ export default function App() {
       {/* MAIN CONTENT */}
       <div style={{
         flex: 1, display: "flex", flexDirection: "column",
-        height: "100vh", overflow: "hidden",
+        height: "100dvh", overflow: "hidden",
         backgroundColor: C.bg, minWidth: 0,
       }}>
 
@@ -410,8 +478,8 @@ export default function App() {
             <SidebarIcon />
           </button>
 
-          {/* Show logo + title in topbar when sidebar is closed */}
-          {!sidebarOpen && (
+          {/* Show logo + title in topbar when sidebar is closed (hidden on phones to save space) */}
+          {!sidebarOpen && !isMobile && (
             <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
               <img src="/logo.png" alt="DocChat" style={{
                 width: "28px", height: "28px", objectFit: "contain",
@@ -425,7 +493,7 @@ export default function App() {
             </div>
           )}
 
-          <div style={{ fontSize: "14px", fontWeight: "700", color: C.deep }}>
+          <div style={{ fontSize: "14px", fontWeight: "700", color: C.deep, whiteSpace: "nowrap" }}>
             {tools.find(t => t.id === activeTool)?.icon}{" "}
             {tools.find(t => t.id === activeTool)?.label}
           </div>
@@ -436,7 +504,7 @@ export default function App() {
               background: "#e8f6fa", padding: "4px 12px",
               borderRadius: "20px", border: `1px solid ${C.border}`,
               fontWeight: "600", whiteSpace: "nowrap", overflow: "hidden",
-              textOverflow: "ellipsis", maxWidth: "200px",
+              textOverflow: "ellipsis", maxWidth: isMobile ? "110px" : "200px",
             }}>
               📄 {result.filename}
             </div>
@@ -470,7 +538,6 @@ export default function App() {
               width: "100%", maxWidth: "860px", boxSizing: "border-box",
             }}>
 
-              {/* Hero — DocChat specific */}
               <div style={{ textAlign: "center", marginBottom: "28px" }}>
                 <h1 style={{
                   fontSize: "clamp(22px, 4vw, 34px)", fontWeight: "900",
@@ -488,7 +555,8 @@ export default function App() {
                 display: "flex", gap: "4px", justifyContent: "center",
                 background: C.surface, padding: "6px", borderRadius: "12px",
                 border: `1.5px solid ${C.border}`,
-                width: "fit-content", margin: "0 auto 28px",
+                width: "fit-content", maxWidth: "100%", boxSizing: "border-box",
+                margin: "0 auto 28px",
                 flexWrap: "wrap",
               }}>
                 {tools.map(tool => (
@@ -528,7 +596,7 @@ export default function App() {
                     border: `1.5px solid ${C.primary}`,
                     color: C.primary, fontSize: "13px", fontWeight: "600",
                   }}>Upload ↑</span>
-                  {file && <p style={{ marginTop: "10px", color: C.primary, fontSize: "12px" }}>✓ {file.name}</p>}
+                  {file && <p style={{ marginTop: "10px", color: C.primary, fontSize: "12px", wordBreak: "break-word" }}>✓ {file.name}</p>}
                 </label>
                 <input type="file" accept=".pdf" onChange={handleFileChange} id="fileInput" ref={fileInputRef} style={{ display: "none" }} />
 
@@ -572,9 +640,9 @@ export default function App() {
                 }}>
                   <span style={{ color: C.success, fontSize: "16px" }}>✅</span>
                   <div style={{ flex: 1, minWidth: "120px" }}>
-                    <strong style={{ color: C.deep }}>{result.filename}</strong>
+                    <strong style={{ color: C.deep, wordBreak: "break-word" }}>{result.filename}</strong>
                     <span style={{ color: C.textMuted, marginLeft: "8px" }}>
-                      {result.pageCount} pages · Ready
+                      {result.pageCount ? `${result.pageCount} pages · ` : ""}Ready
                     </span>
                   </div>
                   <button onClick={() => setActiveTool("chat")} style={{
@@ -622,7 +690,6 @@ export default function App() {
                 </div>
               ) : (
                 <>
-                  {/* Messages — this div handles all scrolling */}
                   <div style={{
                     flex: 1, overflowY: "auto", padding: "20px 16px",
                     display: "flex", flexDirection: "column",
@@ -632,7 +699,7 @@ export default function App() {
                       {messages.length === 0 && (
                         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", paddingTop: "40px", color: C.textMuted }}>
                           <img src="/logo.png" alt="logo" style={{ width: "52px", height: "52px", objectFit: "contain", marginBottom: "12px" }} />
-                          <p style={{ fontSize: "15px", fontWeight: "600", color: C.deep, textAlign: "center" }}>
+                          <p style={{ fontSize: "15px", fontWeight: "600", color: C.deep, textAlign: "center", wordBreak: "break-word" }}>
                             Ask anything about <span style={{ color: C.primary }}>{result.filename}</span>
                           </p>
                           <div style={{ display: "flex", gap: "8px", marginTop: "14px", flexWrap: "wrap", justifyContent: "center" }}>
@@ -661,7 +728,7 @@ export default function App() {
                             }} />
                           )}
                           <div style={{
-                            maxWidth: "72%", padding: "11px 15px",
+                            maxWidth: isMobile ? "85%" : "72%", padding: "11px 15px",
                             borderRadius: msg.role === "user" ? "18px 18px 4px 18px" : "18px 18px 18px 4px",
                             background: msg.role === "user"
                               ? `linear-gradient(135deg, ${C.primary}, ${C.deep})`
@@ -715,7 +782,7 @@ export default function App() {
                         onKeyDown={handleKeyDown}
                         placeholder={`Ask about ${result.filename}...`}
                         disabled={chatLoading}
-                        style={{ ...inp, padding: "12px 16px", borderRadius: "12px", fontSize: "14px" }}
+                        style={{ ...inp, padding: "12px 16px", borderRadius: "12px", fontSize: "14px", minWidth: 0 }}
                       />
                       <button onClick={handleChat} disabled={chatLoading || !question.trim()} style={{
                         padding: "12px 18px", borderRadius: "10px", border: "none",
@@ -792,6 +859,7 @@ export default function App() {
                     backgroundColor: C.surface, border: `1.5px solid ${C.border}`,
                     borderLeft: `4px solid ${C.accent}`, borderRadius: "12px", padding: "22px",
                     fontSize: "13px", lineHeight: "1.9", whiteSpace: "pre-wrap", color: C.text,
+                    wordBreak: "break-word",
                   }}>
                     {writtenContent}
                   </div>

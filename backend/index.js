@@ -18,6 +18,29 @@ const PORT = process.env.PORT || 5000;
 app.use(cors());
 app.use(express.json({ limit: "50mb" }));
 
+// ---------------------------------------------------------------------------
+// NEW: identify each visitor by the anonymous id their browser sends
+// ---------------------------------------------------------------------------
+const requireUser = (req, res, next) => {
+  const id = req.headers["x-user-id"];
+  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) {
+    return res.status(401).json({ error: "Missing or invalid user id" });
+  }
+  req.userId = id;
+  next();
+};
+
+// NEW: returns true only if this document belongs to this user
+const ownsDocument = async (documentId, userId) => {
+  const { data } = await supabase
+    .from("documents")
+    .select("id")
+    .eq("id", documentId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  return !!data;
+};
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     if (!fs.existsSync("uploads")) fs.mkdirSync("uploads");
@@ -74,6 +97,7 @@ const getEmbedding = async (text) => {
   });
   return result.embeddings[0].values;
 };
+
 // Helper: chunk text into pieces
 const chunkText = (text, chunkSize = 200, overlap = 20) => {
   const words = text.split(" ");
@@ -86,13 +110,14 @@ const chunkText = (text, chunkSize = 200, overlap = 20) => {
   }
   return chunks;
 };
-// Test route
+
+// Test route (public, no user needed)
 app.get("/ping", (req, res) => {
   res.json({ ok: true, message: "DocChat backend is running!" });
 });
 
 // Upload route
-app.post("/upload", upload.single("pdf"), async (req, res) => {
+app.post("/upload", requireUser, upload.single("pdf"), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: "No file uploaded" });
@@ -103,10 +128,10 @@ app.post("/upload", upload.single("pdf"), async (req, res) => {
     const result = await parser.getText();
     fs.unlinkSync(req.file.path);
 
-    // Save document to Supabase
+    // Save document to Supabase, owned by this user
     const { data: doc, error: docError } = await supabase
       .from("documents")
-      .insert({ filename: req.file.originalname })
+      .insert({ filename: req.file.originalname, user_id: req.userId })
       .select()
       .single();
 
@@ -132,11 +157,11 @@ app.post("/upload", upload.single("pdf"), async (req, res) => {
 
     console.log("All chunks embedded and stored!");
 
+    // NOTE: we no longer send the full text back. Summarize reads it from the database.
     res.json({
       success: true,
       filename: req.file.originalname,
       pageCount: result.total,
-      text: result.text,
       documentId: doc.id,
     });
   } catch (error) {
@@ -145,14 +170,31 @@ app.post("/upload", upload.single("pdf"), async (req, res) => {
   }
 });
 
-// Summarize route
-app.post("/summarize", async (req, res) => {
+// Summarize route (now works for ANY of your documents, by documentId)
+app.post("/summarize", requireUser, async (req, res) => {
   try {
-    const { text } = req.body;
+    const { documentId } = req.body;
 
-    if (!text) {
-      return res.status(400).json({ error: "No text provided" });
+    if (!documentId) {
+      return res.status(400).json({ error: "documentId is required" });
     }
+    if (!(await ownsDocument(documentId, req.userId))) {
+      return res.status(404).json({ error: "Document not found" });
+    }
+
+    // Rebuild the document text from its stored chunks
+    const { data: rows, error: rowsError } = await supabase
+      .from("chunks")
+      .select("content")
+      .eq("document_id", documentId)
+      .order("id", { ascending: true });
+
+    if (rowsError) throw new Error(rowsError.message);
+    if (!rows || rows.length === 0) {
+      return res.status(400).json({ error: "No content found for this document" });
+    }
+
+    const text = rows.map(r => r.content).join("\n");
 
     const chunkSize = 20000;
     const chunks = [];
@@ -198,12 +240,15 @@ app.post("/summarize", async (req, res) => {
 });
 
 // Chat route
-app.post("/chat", async (req, res) => {
+app.post("/chat", requireUser, async (req, res) => {
   try {
     const { question, documentId } = req.body;
 
     if (!question || !documentId) {
       return res.status(400).json({ error: "Question and documentId are required" });
+    }
+    if (!(await ownsDocument(documentId, req.userId))) {
+      return res.status(404).json({ error: "Document not found" });
     }
 
     // Embed the question
@@ -273,9 +318,14 @@ app.post("/chat", async (req, res) => {
 });
 
 // Get chat history
-app.get("/messages/:documentId", async (req, res) => {
+app.get("/messages/:documentId", requireUser, async (req, res) => {
   try {
     const { documentId } = req.params;
+
+    if (!(await ownsDocument(documentId, req.userId))) {
+      return res.status(404).json({ error: "Document not found" });
+    }
+
     const { data, error } = await supabase
       .from("messages")
       .select("*")
@@ -289,13 +339,19 @@ app.get("/messages/:documentId", async (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
+
 // Write route
-app.post("/write", async (req, res) => {
+app.post("/write", requireUser, async (req, res) => {
   try {
     const { instructions, documentId } = req.body;
 
     if (!instructions) {
       return res.status(400).json({ error: "Instructions are required" });
+    }
+
+    // A document is optional here, but if one is given it must be yours
+    if (documentId && !(await ownsDocument(documentId, req.userId))) {
+      return res.status(404).json({ error: "Document not found" });
     }
 
     let context = "";
@@ -345,12 +401,13 @@ app.post("/write", async (req, res) => {
   }
 });
 
-// Get all documents (for writer dropdown)
-app.get("/documents", async (req, res) => {
+// Get ONLY this user's documents
+app.get("/documents", requireUser, async (req, res) => {
   try {
     const { data, error } = await supabase
       .from("documents")
       .select("id, filename, created_at")
+      .eq("user_id", req.userId)
       .order("created_at", { ascending: false });
 
     if (error) throw new Error(error.message);
@@ -359,10 +416,16 @@ app.get("/documents", async (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
-app.delete("/documents/:id", async (req, res) => {
+
+// Delete one of this user's documents
+app.delete("/documents/:id", requireUser, async (req, res) => {
   try {
-    const { id } = req.params;
-    const docId = parseInt(id);
+    const docId = parseInt(req.params.id);
+
+    if (!(await ownsDocument(docId, req.userId))) {
+      return res.status(404).json({ error: "Document not found" });
+    }
+
     await supabase.from("messages").delete().eq("document_id", docId);
     await supabase.from("chunks").delete().eq("document_id", docId);
     const { error } = await supabase.from("documents").delete().eq("id", docId);
@@ -373,7 +436,9 @@ app.delete("/documents/:id", async (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
+
 app.listen(PORT, () => {
   console.log(`DocChat backend running on port ${PORT}`);
 });
+
 export default app;
