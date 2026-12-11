@@ -538,12 +538,17 @@ export default function App() {
 
   return (
     <div style={{
-      display: "flex", height: "100dvh", width: "100vw",
+      display: "flex", height: "100dvh", width: "100%",
       background: T.appBg, color: T.text, colorScheme: theme,
       fontFamily: "'Segoe UI', system-ui, sans-serif",
       overflow: "hidden", margin: 0, padding: 0,
     }}>
       <style>{`
+        html, body, #root {
+          margin: 0; padding: 0; width: 100%; height: 100%;
+          max-width: none; overflow: hidden;
+        }
+        body { display: block; }
         @keyframes dc-spin { to { transform: rotate(360deg); } }
         .dc-spin { animation: dc-spin 0.9s linear infinite; }
         button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, label:focus-within {
