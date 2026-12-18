@@ -315,6 +315,8 @@ export default function App() {
   const uploadScrollRef = useRef(null);
 
   const T = theme === "dark" ? DARK : LIGHT;
+  // Desktop only: when the sidebar is closed, keep a slim icon rail visible
+  const collapsed = !isMobile && !sidebarOpen;
 
   const setThemeMode = (m) => {
     setTheme(m);
@@ -577,10 +579,10 @@ export default function App() {
         height: "100dvh", overflow: "hidden",
         boxShadow: sidebarOpen ? "4px 0 24px rgba(0,0,0,0.3)" : "none",
       } : {
-        width: sidebarOpen ? "clamp(220px, 24vw, 272px)" : "0px",
-        minWidth: sidebarOpen ? "clamp(220px, 24vw, 272px)" : "0px",
+        width: sidebarOpen ? "clamp(220px, 24vw, 272px)" : "72px",
+        minWidth: sidebarOpen ? "clamp(220px, 24vw, 272px)" : "72px",
         backgroundColor: T.sidebar,
-        borderRight: sidebarOpen ? `1.5px solid ${T.border}` : "none",
+        borderRight: `1.5px solid ${T.border}`,
         display: "flex", flexDirection: "column",
         height: "100dvh", overflow: "hidden",
         transition: "width 0.25s ease, min-width 0.25s ease",
@@ -589,15 +591,16 @@ export default function App() {
 
         {/* Logo */}
         <div style={{
-          padding: "16px 18px", display: "flex", alignItems: "center", gap: 8,
+          padding: collapsed ? "16px 0" : "16px 18px", display: "flex", alignItems: "center", gap: 8,
+          justifyContent: collapsed ? "center" : "flex-start",
           minHeight: 72, overflow: "hidden",
         }}>
           <img src="/logo.png" alt="DocChat" style={{
-            width: isMobile ? 56 : 72, height: isMobile ? 56 : 72,
+            width: collapsed ? 40 : isMobile ? 56 : 72, height: collapsed ? 40 : isMobile ? 56 : 72,
             objectFit: "contain", flexShrink: 0,
             filter: "drop-shadow(0 2px 8px rgba(99,102,241,0.35))",
           }} />
-          <div style={{ overflow: "hidden" }}>
+          <div style={{ overflow: "hidden", display: collapsed ? "none" : "block" }}>
             <div style={{
               fontSize: isMobile ? 22 : 26, fontWeight: 800, letterSpacing: "-0.5px",
               color: T.text, lineHeight: 1.1, whiteSpace: "nowrap",
@@ -611,8 +614,8 @@ export default function App() {
         <div style={{ height: 1, backgroundColor: T.border, margin: "0 18px" }} />
 
         {/* New Chat */}
-        <div style={{ padding: "16px 18px 8px" }}>
-          <button onClick={() => {
+        <div style={{ padding: collapsed ? "16px 12px 8px" : "16px 18px 8px" }}>
+          <button title="New Chat" aria-label="New Chat" onClick={() => {
             setResult(null); setActiveDocId(null); setMessages([]);
             setSummary(null); setError(null); setFile(null);
             setActiveTool("upload");
@@ -624,21 +627,26 @@ export default function App() {
             justifyContent: "center", gap: 8, whiteSpace: "nowrap",
             boxShadow: T.glow,
           }}>
-            <Ico name="plus" size={18} stroke={2.2} /> New Chat
+            <Ico name="plus" size={18} stroke={2.2} /> {!collapsed && "New Chat"}
           </button>
         </div>
 
         {/* Tools */}
-        <div style={{ padding: "10px 18px 6px" }}>
-          <div style={{ fontSize: 11, color: T.dim, fontWeight: 600, letterSpacing: "1px", marginBottom: 10 }}>
+        <div style={{ padding: collapsed ? "10px 12px 6px" : "10px 18px 6px" }}>
+          <div style={{
+            fontSize: 11, color: T.dim, fontWeight: 600, letterSpacing: "1px", marginBottom: 10,
+            display: collapsed ? "none" : "block",
+          }}>
             TOOLS
           </div>
           {tools.map(tool => {
             const active = activeTool === tool.id;
             return (
-              <button key={tool.id} onClick={() => { setActiveTool(tool.id); closeOnMobile(); }} style={{
+              <button key={tool.id} title={tool.label} aria-label={tool.label}
+                onClick={() => { setActiveTool(tool.id); closeOnMobile(); }} style={{
                 width: "100%", display: "flex", alignItems: "center", gap: 12,
-                padding: "11px 14px", borderRadius: 12, marginBottom: 8,
+                justifyContent: collapsed ? "center" : "flex-start",
+                padding: collapsed ? "11px 0" : "11px 14px", borderRadius: 12, marginBottom: 8,
                 textAlign: "left", cursor: "pointer", fontSize: 14,
                 fontWeight: active ? 600 : 500,
                 color: active ? T.text : T.muted,
@@ -649,8 +657,8 @@ export default function App() {
                 transition: "all 0.15s",
               }}>
                 <Ico name={tool.icon} size={20} style={{ color: active ? T.accent : T.muted }} />
-                <span style={{ whiteSpace: "nowrap" }}>{tool.label}</span>
-                {active && (
+                {!collapsed && <span style={{ whiteSpace: "nowrap" }}>{tool.label}</span>}
+                {active && !collapsed && (
                   <span style={{
                     marginLeft: "auto", width: 8, height: 8, borderRadius: "50%",
                     background: "#22d3ee", boxShadow: "0 0 8px #22d3ee",
@@ -664,7 +672,7 @@ export default function App() {
         <div style={{ height: 1, backgroundColor: T.border, margin: "6px 18px" }} />
 
         {/* Documents */}
-        <div style={{ flex: 1, overflowY: "auto", padding: "10px 18px" }}>
+        <div style={{ flex: 1, overflowY: "auto", padding: "10px 18px", display: collapsed ? "none" : "block" }}>
           <div style={{ fontSize: 11, color: T.dim, fontWeight: 600, letterSpacing: "1px", marginBottom: 10 }}>
             DOCUMENTS
           </div>
@@ -749,6 +757,7 @@ export default function App() {
         <div style={{
           padding: "14px 18px", borderTop: `1px solid ${T.border}`,
           fontSize: 12, color: T.dim,
+          display: collapsed ? "none" : "block",
         }}>
           DocChat v1.0
         </div>
@@ -781,15 +790,6 @@ export default function App() {
           >
             <Ico name="panel-left" size={18} />
           </button>
-
-          {!sidebarOpen && !isMobile && (
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-              <img src="/logo.png" alt="DocChat" style={{ width: 28, height: 28, objectFit: "contain" }} />
-              <span style={{ fontSize: 17, fontWeight: 800, letterSpacing: "-0.3px", color: T.text }}>
-                DocChat
-              </span>
-            </div>
-          )}
 
           <div style={{
             display: "flex", alignItems: "center", gap: 8,
